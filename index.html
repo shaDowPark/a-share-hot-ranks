@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A股人气榜多源汇总 · 同花顺 · 东方财富 · 雪球</title>
+  <meta name="description" content="A股人气榜多源实时汇总看板：聚合东财、同花顺1h/24h、雪球热股榜与热门概念板块，计算综合热度分与跨平台共识度。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff6b57'/%3E%3Cstop offset='100%25' stop-color='%23ffb020'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230f1d38'/%3E%3Cpath d='M16 44V30m10 14V20m10 24V26m10 18V16' stroke='url(%23g)' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <!-- 防止深色模式首屏闪烁 -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ashare_hot_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved || (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <!-- 吸顶顶栏 -->
+  <header class="site-header">
+    <div class="header-accent" aria-hidden="true"></div>
+    <div class="container header-inner">
+      <div class="header-top">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span class="bar b1"></span>
+            <span class="bar b2"></span>
+            <span class="bar b3"></span>
+          </div>
+          <div class="brand-text">
+            <h1>A股人气榜多源汇总</h1>
+            <span class="brand-sub">同花顺 · 东方财富 · 雪球</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button id="refreshBtn" class="btn-header" type="button" title="立即重新拉取 data.json">
+            <svg class="icon icon-spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span>刷新</span>
+          </button>
+
+          <button id="autoBtn" class="btn-header btn-auto is-active" type="button" title="每 5 分钟自动轮询 data.json">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="autoBtnLabel">自动刷新 · 05:00</span>
+          </button>
+
+          <button id="themeBtn" class="btn-header btn-icon-only" type="button" aria-label="切换深色或浅色模式" title="切换深色 / 浅色模式">
+            <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 快照状态条 -->
+      <div class="snapshot-bar" id="snapshotBar">
+        <div class="snapshot-left">
+          <span class="status-pill" id="liveBadge">加载中…</span>
+          <span id="metaGenerated">数据生成 --</span>
+          <span class="sep">·</span>
+          <span id="metaNote">正在同步榜单数据</span>
+        </div>
+        <div class="snapshot-right">
+          <span id="metaCounts">4 个榜单 / -- 只</span>
+          <span class="sep">·</span>
+          <span id="pageRefreshTime">页面刷新 --:--:--</span>
+        </div>
+      </div>
+
+      <!-- 导航标签栏 -->
+      <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="看板视图">
+        <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="composite">
+          <span>综合热度榜</span>
+          <span class="tab-badge" id="badgeComposite">--</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="resonance">
+          <span>多榜共振</span>
+          <span class="tab-badge" id="badgeResonance">--</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="divergence">
+          <span>榜单分歧</span>
+          <span class="tab-badge" id="badgeDivergence">--</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="concepts">
+          <span>概念板块</span>
+          <span class="tab-badge" id="badgeConcepts">--</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="lists">
+          <span>分榜明细</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="docs">
+          <span>说明</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="container main-content">
+    <!-- 7 项 KPI 概览条 -->
+    <section class="kpi-grid" id="kpiGrid" aria-label="核心市场指标">
+      <div class="kpi-card is-clickable" data-kpi-action="all" title="点击查看全部标的">
+        <div class="kpi-label">覆盖标的</div>
+        <div class="kpi-value" id="kpiTotal">--</div>
+        <div class="kpi-sub">4 个榜单合并去重</div>
+      </div>
+      <div class="kpi-card is-clickable kpi-up" data-kpi-action="limit_up" title="点击筛选涨停标的">
+        <div class="kpi-label">涨停家数</div>
+        <div class="kpi-value text-up" id="kpiLimitUp">--</div>
+        <div class="kpi-sub">任一源 ≥ 9.8%</div>
+      </div>
+      <div class="kpi-card is-clickable kpi-down" data-kpi-action="limit_down" title="点击筛选跌停标的">
+        <div class="kpi-label">跌停家数</div>
+        <div class="kpi-value text-down" id="kpiLimitDown">--</div>
+        <div class="kpi-sub">任一源 ≤ -9.8%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">上涨 / 下跌</div>
+        <div class="kpi-value" id="kpiUpDown">-- / --</div>
+        <div class="kpi-sub" id="kpiFlat">平盘 -- 只</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">平均涨幅</div>
+        <div class="kpi-value" id="kpiAvgPct">--</div>
+        <div class="kpi-sub">全池均值</div>
+      </div>
+      <div class="kpi-card is-clickable" data-kpi-action="all_lists" title="点击筛选全榜覆盖标的">
+        <div class="kpi-label">全榜覆盖</div>
+        <div class="kpi-value text-accent" id="kpiAllLists">--</div>
+        <div class="kpi-sub">4 个榜单全部上榜</div>
+      </div>
+      <div class="kpi-card is-clickable" data-kpi-action="resonance" title="点击筛选多榜共振标的">
+        <div class="kpi-label">多榜共振</div>
+        <div class="kpi-value text-gold" id="kpiResonance">--</div>
+        <div class="kpi-sub">≥ 3 个榜单</div>
+      </div>
+    </section>
+
+    <!-- 共享搜索 / 筛选 / 导出工具栏 -->
+    <section class="toolbar" id="toolbar" aria-label="筛选与搜索">
+      <div class="search-box">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+        <input id="searchInput" type="text" placeholder="搜索代码 / 名称 / 概念…（按 / 聚焦）" autocomplete="off" />
+        <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清空搜索" hidden>×</button>
+      </div>
+
+      <div class="filter-group" id="filterGroup">
+        <button class="pill-btn is-active" type="button" data-filter="all">全部</button>
+        <button class="pill-btn" type="button" data-filter="limit_up">涨停</button>
+        <button class="pill-btn" type="button" data-filter="up">上涨</button>
+        <button class="pill-btn" type="button" data-filter="down">下跌</button>
+        <button class="pill-btn" type="button" data-filter="resonance">多榜共振</button>
+        <button class="pill-btn" type="button" data-filter="cold_hot" title="仅上 1 个榜但涨幅 ≥ 5%，潜在刚启动标的">冷榜高涨</button>
+        <button class="pill-btn" type="button" data-filter="fav" title="查看本地收藏的自选标的">★ 自选 <span id="favCount" class="mini-count">0</span></button>
+      </div>
+
+      <div class="toolbar-right">
+        <button id="exportCsvBtn" class="btn-outline" type="button" title="导出当前筛选结果为 CSV">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>导出 CSV</span>
+        </button>
+        <span class="result-hint" id="resultHint">共 -- 只</span>
+      </div>
+    </section>
+
+    <!-- 激活的概念过滤提示条 -->
+    <div class="active-chip-bar" id="activeChipBar" hidden>
+      <span>当前概念筛选：</span>
+      <span class="active-concept-tag" id="activeConceptLabel"></span>
+      <button id="clearConceptBtn" class="chip-close-btn" type="button">清除筛选 ×</button>
+    </div>
+
+    <!-- 分榜明细子导航（仅在 lists tab 显示） -->
+    <div class="subtabs-bar" id="subtabsBar" hidden>
+      <button class="subtab-btn is-active" type="button" data-source="ths_1h">
+        <span class="src-dot" data-src-dot="ths_1h"></span>
+        <span>同花顺人气·1小时</span>
+        <span class="subtab-count" id="cnt-ths_1h">--</span>
+      </button>
+      <button class="subtab-btn" type="button" data-source="ths_24h">
+        <span class="src-dot" data-src-dot="ths_24h"></span>
+        <span>同花顺人气·24小时</span>
+        <span class="subtab-count" id="cnt-ths_24h">--</span>
+      </button>
+      <button class="subtab-btn" type="button" data-source="em">
+        <span class="src-dot" data-src-dot="em"></span>
+        <span>东方财富人气榜</span>
+        <span class="subtab-count" id="cnt-em">--</span>
+      </button>
+      <button class="subtab-btn" type="button" data-source="xq">
+        <span class="src-dot" data-src-dot="xq"></span>
+        <span>雪球热股榜</span>
+        <span class="subtab-count" id="cnt-xq">--</span>
+      </button>
+    </div>
+
+    <!-- 主数据面板容器 -->
+    <section class="panel-card" id="panelCard">
+      <div class="table-wrap" id="tableWrap">
+        <div class="loading-state">正在加载人气榜数据…</div>
+      </div>
+      <div class="docs-wrap" id="docsWrap" hidden></div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <span>A股人气榜多源汇总 · 纯静态前端 + Python 采集脚本 · 适配 GitHub Pages 自动部署</span>
+    <span>数据仅供行情观察与研究参考，不构成任何投资建议</span>
+  </footer>
+
+  <!-- 悬浮说明气泡 -->
+  <div id="tip" class="tooltip" role="tooltip" hidden></div>
+
+  <!-- 状态提示 Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 本地 file:// 打开时的自动兜底数据（由 fetch_hots.py 同步生成；HTTP 环境下优先拉取最新 data.json） -->
+  <script src="./data-fallback.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
