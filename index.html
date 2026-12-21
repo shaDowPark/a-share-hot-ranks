@@ -42,7 +42,7 @@
         </div>
 
         <div class="header-actions">
-          <button id="refreshBtn" class="btn-header" type="button" title="立即重新拉取 data.json">
+          <button id="refreshBtn" class="btn-header" type="button" title="立即浏览器直连刷新实时人气榜">
             <svg class="icon icon-spin-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <polyline points="21 3 21 9 15 9" />
@@ -236,8 +236,9 @@
   <!-- 状态提示 Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- 本地 file:// 打开时的自动兜底数据（由 fetch_hots.py 同步生成；HTTP 环境下优先拉取最新 data.json） -->
+  <!-- 本地 file:// 打开时的自动兜底数据（由 fetch_hots.py 同步生成；HTTP 环境下优先直连刷新并融合 data.json） -->
   <script src="./data-fallback.js"></script>
+  <script src="./live-fetcher.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

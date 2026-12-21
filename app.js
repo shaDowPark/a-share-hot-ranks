@@ -158,47 +158,72 @@
   }
 
   /* ------------------------------------------------------------------------
-     Data Loading & Auto-Refresh
+     Data Loading & Auto-Refresh (浏览器直连实时采集 + data.json 兜底融合)
      ------------------------------------------------------------------------ */
+  async function loadSnapshotOnly() {
+    try {
+      const resp = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return { data: await resp.json(), mode: 'snapshot' };
+    } catch {
+      if (window.__FALLBACK_DATA__) {
+        return { data: window.__FALLBACK_DATA__, mode: 'fallback' };
+      }
+      return { data: null, mode: 'none' };
+    }
+  }
+
   async function loadData(isManual) {
     const btn = $('refreshBtn');
     btn.classList.add('is-loading');
 
-    let fetched = null;
-    let mode = 'live';
-
     try {
-      const resp = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      fetched = await resp.json();
-    } catch (err) {
-      if (window.__FALLBACK_DATA__) {
-        fetched = window.__FALLBACK_DATA__;
-        mode = 'fallback';
-      } else {
-        console.error('数据加载失败:', err);
+      // 1. 先拿到最新的 data.json 快照（用于首屏秒开 + 提取雪球 8 只快照）
+      const snap = await loadSnapshotOnly();
+
+      // 首屏尚未渲染过数据时，先立即把快照渲染出来避免白屏等待
+      if (!state.data && snap.data) {
+        state.data = snap.data;
+        state.dataMode = snap.mode;
+        $('pageRefreshTime').textContent = `页面刷新 ${formatClock(new Date())}`;
+        renderAll();
+      }
+
+      // 2. 并行浏览器直连实时拉取（同花顺 1h/24h/概念 + 东财人气榜 + 实时行情）
+      let liveMerged = null;
+      if (window.HotRanksLiveFetcher && typeof window.HotRanksLiveFetcher.fetchLiveMerged === 'function') {
+        try {
+          liveMerged = await window.HotRanksLiveFetcher.fetchLiveMerged(snap.data || state.data);
+        } catch (err) {
+          console.warn('浏览器直连采集异常，自动降级为快照:', err);
+        }
+      }
+
+      if (liveMerged) {
+        state.data = liveMerged;
+        state.dataMode = 'browser-live';
+      } else if (snap.data) {
+        state.data = snap.data;
+        state.dataMode = snap.mode;
+      }
+
+      if (!state.data) {
+        $('tableWrap').innerHTML =
+          '<div class="empty-state">未能获取实时数据或 <code>data.json</code>，请检查网络后重试。</div>';
+        return;
+      }
+
+      $('pageRefreshTime').textContent = `页面刷新 ${formatClock(new Date())}`;
+      renderAll();
+
+      if (isManual) {
+        const gen = state.data.meta?.generated_at || '--';
+        const note = state.data.meta?.note ? ` · ${state.data.meta.note}` : '';
+        const prefix = state.dataMode === 'browser-live' ? '已实时刷新' : '已加载快照';
+        showToast(`${prefix}（${gen}${note}）`);
       }
     } finally {
-      setTimeout(() => btn.classList.remove('is-loading'), 350);
-    }
-
-    if (!fetched) {
-      $('tableWrap').innerHTML =
-        '<div class="empty-state">未能加载 <code>data.json</code>，请先运行 <code>python3 fetch_hots.py</code> 或通过本地 HTTP 服务打开页面。</div>';
-      return;
-    }
-
-    state.data = fetched;
-    state.dataMode = mode;
-    $('pageRefreshTime').textContent = `页面刷新 ${formatClock(new Date())}`;
-
-    renderAll();
-
-    if (isManual) {
-      const gen = fetched.meta?.generated_at || '--';
-      const note = fetched.meta?.note ? ` · ${fetched.meta.note}` : '';
-      const modeTip = mode === 'fallback' ? '（本地兜底快照）' : '';
-      showToast(`已刷新${modeTip}，数据生成于 ${gen}${note}`);
+      setTimeout(() => btn.classList.remove('is-loading'), 300);
     }
   }
 
@@ -365,14 +390,17 @@
 
     // Status pill
     const pill = $('liveBadge');
-    if (state.dataMode === 'fallback') {
+    if (state.dataMode === 'browser-live') {
+      pill.textContent = (meta.note || '').includes('休市') ? '休市 · 直连' : '实时直连';
+      pill.classList.toggle('is-fallback', (meta.note || '').includes('休市'));
+    } else if (state.dataMode === 'fallback') {
       pill.textContent = '本地快照';
       pill.classList.add('is-fallback');
     } else if ((meta.note || '').includes('休市')) {
       pill.textContent = '休市快照';
       pill.classList.add('is-fallback');
     } else {
-      pill.textContent = '实时同步';
+      pill.textContent = '快照同步';
       pill.classList.remove('is-fallback');
     }
 
@@ -745,29 +773,30 @@
   function renderDocs() {
     const sources = state.data?.meta?.sources || [];
     const srcCards = sources
-      .map(
-        (s) => `
+      .map((s) => {
+        const timeStr = s.updated_at ? ` · ${s.updated_at.slice(5)}` : '';
+        return `
           <div class="source-status-item">
             <div>
               <strong>${esc(s.name)}</strong>
               <span class="text-muted" style="font-size:12px;margin-left:6px">权重 ${Math.round(s.weight * 100)}%</span>
             </div>
             <div>
-              <span class="badge ${s.live ? 'badge-down' : 'badge-streak'}">${s.live ? '实时' : '快照'} · ${s.count} 只</span>
+              <span class="badge ${s.live ? 'badge-down' : 'badge-streak'}">${s.live ? '浏览器直连' : '快照'} · ${s.count} 只${esc(timeStr)}</span>
             </div>
           </div>
-        `
-      )
+        `;
+      })
       .join('');
 
     $('docsWrap').innerHTML = `
       <div class="docs-grid">
         <div class="doc-section is-wide">
-          <h2>数据来源：直接采集源站</h2>
+          <h2>数据来源：浏览器直连实时采集 + 快照融合</h2>
           <div class="source-status-grid">${srcCards}</div>
           <p>
-            不依赖任何第三方聚合转发站，代码、名称、涨幅、热度值全部直连各平台官方接口采集；涨跌幅取各源中位数并在详情中展示多源区间。
-            雪球免登录接口默认只返回前 8 名（作为高纯度情绪样本；在 GitHub Secrets 中配置 <span class="doc-code">XUEQIU_COOKIE</span> 即可扩展为完整热榜）；同花顺同时附带概念标签、连板/持续上榜标记及热门概念板块 Top 20。
+            <strong>同花顺人气（1h / 24h）、东方财富人气榜（100 只 + 实时行情）与同花顺热门概念（Top 20）</strong>均支持浏览器端实时直连拉取（占总热度权重 90%），打开页面或点击右上角「刷新」即可在 1 秒内实时重算最新榜单。
+            <strong>雪球热股榜</strong>（8 只，权重 10%）因接口需要 Cookie 无法浏览器直连，自动融合仓库 <span class="doc-code">data.json</span> 中最近一次 GitHub Actions 采集的快照，并用实时行情同步刷新其最新涨跌幅；在仓库 Secrets 配置 <span class="doc-code">XUEQIU_COOKIE</span> 可解锁更多雪球条数。
           </p>
         </div>
 
@@ -782,12 +811,12 @@
         </div>
 
         <div class="doc-section">
-          <h2>刷新机制与 GitHub Pages 挂载</h2>
+          <h2>刷新机制与雪球快照更新节奏</h2>
           <p>
-            前端页面每 5 分钟自动轮询同目录的 <span class="doc-code">data.json</span>，也可点击右上角「刷新」手动触发。
+            <strong>前端秒级刷新</strong>：每 5 分钟自动轮询或点击「刷新」时，浏览器直接实时拉取同花顺 1h/24h、东财人气榜与概念板块，同时检查 <span class="doc-code">data.json</span> 是否有更新的雪球快照。
           </p>
           <p>
-            由于浏览器存在 CORS 跨域限制，源站采集由 <span class="doc-code">fetch_hots.py</span>（纯 Python 标准库，零依赖）完成。挂载到 <strong>GitHub Pages</strong> 后，仓库内置的 <span class="doc-code">.github/workflows/update-data.yml</span> 会在交易时段定时运行采集脚本并自动提交更新后的 <span class="doc-code">data.json</span>，无需服务器即可全自动运行。
+            <strong>雪球快照与离线兜底</strong>：由仓库内置的 <span class="doc-code">.github/workflows/deploy.yml</span> 定时运行 <span class="doc-code">fetch_hots.py</span> 更新（交易日 09:13–15:43 每半小时错峰触发 + 盘后/晚间补抓），也可在 GitHub Actions 页面随时点击 <em>Run workflow</em> 手动立即刷新雪球快照。
           </p>
         </div>
 
